@@ -31,6 +31,8 @@ This package has a brother, [jxltran-js](https://github.com/SpotlightOn/jxltran-
 npm install @chimok/jpegtran-js
 ```
 
+Requires Node.js 22.18 or newer.
+
 ## Layout
 
 | path | what |
