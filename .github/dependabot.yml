@@ -1,0 +1,22 @@
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      development:
+        dependency-type: development
+    ignore:
+      # The typings follow the Node.js LTS pinned in .nvmrc (24), not the newest release.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]

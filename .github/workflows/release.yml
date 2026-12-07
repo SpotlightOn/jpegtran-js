@@ -11,13 +11,13 @@ env:
 
 permissions:
   contents: write
+  id-token: write # OIDC token for npm Trusted Publishing (and provenance attestations)
 
 jobs:
   publish:
     name: Publish to npm
     runs-on: ubuntu-latest
     env:
-      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Clone repository
@@ -63,9 +63,6 @@ jobs:
             exit 1
           fi
 
-      - name: Configure npm authentication
-        run: echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
-
       - name: Publish to npm
         run: |
           PKG_NAME=$(node -p "require('./package.json').name")
@@ -73,7 +70,11 @@ jobs:
           if npm view "${PKG_NAME}@${PKG_VERSION}" version >/dev/null 2>&1; then
             echo "${PKG_NAME}@${PKG_VERSION} already published, skipping npm publish"
           else
-            pnpm publish --no-git-checks --access public
+            # npm, not pnpm: `pnpm publish` returned a spurious 404 for a not yet existing
+            # scoped package, while `npm publish` published it fine.
+            # Authentication and provenance go through the OIDC Trusted Publisher —
+            # no NPM_TOKEN secret. Requires npm CLI >= 11.5.1 (bundled with Node 24).
+            npm publish --access public
           fi
 
       - name: Create GitHub release
@@ -97,3 +98,15 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$NOTES_FILE"
           fi
+
+      # The npm tarball plus the individual runtime files, so a release offers a plain download
+      # without requiring npm at all.
+      - name: Attach download assets
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          pnpm pack --pack-destination .
+          TARBALL="$(ls -1 *.tgz | head -n 1)"
+          gh release upload "$GITHUB_REF_NAME" "$TARBALL" \
+            dist/jpegtran.mjs dist/jpegtran.wasm \
+            dist/index.js dist/index.d.ts dist/cli.js \
+            --clobber
