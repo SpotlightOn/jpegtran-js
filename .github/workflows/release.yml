@@ -55,13 +55,10 @@ jobs:
         run: pnpm run build
 
       - name: Run tests
-        run: pnpm run test
-
-      - name: Run the smoke test
-        run: pnpm run test:simple
-
-      - name: Run the crop test
-        run: pnpm run test:crop
+        run: |
+          pnpm run test
+          pnpm run test:simple
+          pnpm run test:crop
 
       - name: Verify version matches tag
         if: startsWith(github.ref, 'refs/tags/')
@@ -72,18 +69,6 @@ jobs:
             echo "Version mismatch: package.json has $PACKAGE_VERSION, tag is $GITHUB_REF_NAME"
             exit 1
           fi
-
-      - name: Pack the package once
-        run: |
-          npm pack --pack-destination "$RUNNER_TEMP" --json > "$RUNNER_TEMP/pack.json"
-          TARBALL=$(node -e "
-            const pack = require(process.env.RUNNER_TEMP + '/pack.json');
-            const entry = Object.values(pack)[0];
-            console.log(process.env.RUNNER_TEMP + '/' + entry.filename);
-          ")
-          echo "TARBALL=$TARBALL" >> "$GITHUB_ENV"
-          echo "Packed $TARBALL"
-          tar -tzf "$TARBALL"
 
       - name: Publish to npm
         if: startsWith(github.ref, 'refs/tags/')
@@ -97,7 +82,7 @@ jobs:
             # scoped package, while `npm publish` published it fine.
             # Authentication and provenance go through the OIDC Trusted Publisher —
             # no NPM_TOKEN secret. Requires npm CLI >= 11.5.1 (bundled with Node 24).
-            npm publish "$TARBALL" --registry=https://registry.npmjs.org/ --access public
+            npm publish --access public
           fi
 
       - name: Publish to GitHub Packages
@@ -111,30 +96,16 @@ jobs:
           } >> "$NPMRC"
 
           # Mirror the exact tarball that npmjs serves for this version.
-          SOURCE="$RUNNER_TEMP/github-source"
-          mkdir -p "$SOURCE"
-          npm pack "@chimok/jpegtran-js@${PKG_VERSION}" --pack-destination "$SOURCE" --json > "$SOURCE/pack.json"
-          SOURCE_TARBALL=$(node -e "
-            const pack = require(process.env.RUNNER_TEMP + '/github-source/pack.json');
-            const entry = Object.values(pack)[0];
-            console.log(process.env.RUNNER_TEMP + '/github-source/' + entry.filename);
-          ")
-
           STAGE="$RUNNER_TEMP/github-package"
           mkdir -p "$STAGE"
-          tar -xzf "$SOURCE_TARBALL" -C "$STAGE"
+          npm pack "@chimok/jpegtran-js@${PKG_VERSION}" --pack-destination "$STAGE"
+          tar -xzf "$STAGE/"*.tgz -C "$STAGE"
           cd "$STAGE/package"
 
           # GitHub Packages can only host a package in the repository owner's
-          # namespace. The npmjs package is @chimok/..., so this copy is
-          # @spotlighton/... with identical contents.
-          node -e "
-            const fs = require('fs');
-            const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-            p.name = '@spotlighton/jpegtran-js';
-            delete p.publishConfig;
-            fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');
-          "
+          # namespace, so the npmjs name is rewritten for this copy.
+          npm pkg set name=@spotlighton/jpegtran-js
+          npm pkg delete publishConfig
 
           if npm view "@spotlighton/jpegtran-js@${PKG_VERSION}" version --registry=https://npm.pkg.github.com >/dev/null 2>&1; then
             echo "@spotlighton/jpegtran-js@${PKG_VERSION} already published, skipping GitHub Packages publish"
